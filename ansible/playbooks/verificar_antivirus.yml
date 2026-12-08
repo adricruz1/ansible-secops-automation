@@ -1,0 +1,41 @@
+---
+# Consulta, pelo Registro do Windows, se os agentes de antivírus/EDR esperados estão instalados.
+# Ajuste a lista em "produtos_av" para o seu ambiente (nomes como aparecem em "Programas e Recursos").
+- name: Consultar status dos antivírus / EDR
+  hosts: all
+  gather_facts: no
+
+  # Processa em lotes de 10 máquinas para não sobrecarregar a rede
+  serial: 10
+
+  # Timeout de segurança para conexões lentas
+  timeout: 20
+
+  vars:
+    produtos_av:
+      - "CrowdStrike"
+      - "Microsoft Defender"
+
+  tasks:
+    - name: Buscar programas instalados no Registro do Windows
+      ansible.windows.win_powershell:
+        parameters:
+          Produtos: "{{ produtos_av }}"
+        script: |
+          param([string[]]$Produtos)
+          $paths = @(
+              "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+              "HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+          )
+          $apps = Get-ItemProperty $paths -ErrorAction SilentlyContinue | Select-Object DisplayName, DisplayVersion
+          foreach ($p in $Produtos) {
+              $a = $apps | Where-Object { $_.DisplayName -like "*$p*" } | Select-Object -First 1
+              if ($a) { "{0}: instalado ({1})" -f $p, $a.DisplayVersion } else { "{0}: NÃO INSTALADO" -f $p }
+          }
+      register: av_status
+      ignore_errors: yes
+
+    - name: Exibir relatório na tela
+      ansible.builtin.debug:
+        msg: "{{ av_status.output }}"
+      when: av_status is succeeded and av_status.output is defined
